@@ -23,7 +23,8 @@ namespace QOL_Improvements
         public static bool RawTheatreMovement;
         public static LobbyMenu menu;
         public static string GameMode;
-        MelonPreferences_Category QOL_Improvements;
+        MelonPreferences_Category Settings;
+        public static MelonPreferences_Entry<bool> MouseLookPatch;
         MelonPreferences_Entry<bool> FilterRooms;
         public static MelonPreferences_Entry<bool> HqTheatre;
 
@@ -33,14 +34,16 @@ namespace QOL_Improvements
             ClassInjector.RegisterTypeInIl2Cpp<BetterFlyCam>();
             ClassInjector.RegisterTypeInIl2Cpp<TheatreWeaponManager>();
 
-            QOL_Improvements = MelonPreferences.CreateCategory("QOL_Improvements");
+            // Setup our Prefs
+            Settings = MelonPreferences.CreateCategory("Settings");
 
-            QOL_Improvements.SetFilePath("UserData/QOL Improvements/Settings.cfg", true);
+            Settings.SetFilePath("UserData/QOL_Improvements.cfg", true);
 
-            FilterRooms = QOL_Improvements.CreateEntry("Filter Bot/Spam Rooms", true);
-            HqTheatre = QOL_Improvements.CreateEntry("High quality theatre recording (file size may be large)", false);
+            MouseLookPatch = Settings.CreateEntry("", true);
+            FilterRooms = Settings.CreateEntry("Filter Bot/Spam Rooms", true);
+            HqTheatre = Settings.CreateEntry("High quality theatre recordings (file size may be large)", false);
 
-            QOL_Improvements.SaveToFile();
+            Settings.SaveToFile();
         }
 
         public override void OnLateUpdate()
@@ -66,7 +69,7 @@ namespace QOL_Improvements
     }
 
     #region Harmony Patches
-    [HarmonyPatch(typeof(FPSMouseLook), nameof(FPSMouseLook.Awake))]
+    [HarmonyPatch(typeof(FPSMouseLook), nameof(FPSMouseLook.Awake))] // We are doing this in FPSMouseLook because (atleast for me) it attaches itself to the wrong object if i try from other components to do same
     public class AddBetterFlyCam
     {
         static void Postfix(FPSMouseLook __instance)
@@ -82,7 +85,71 @@ namespace QOL_Improvements
         static void Postfix(LobbyMenu __instance) => Mod.menu = __instance;
     }
 
-    // fpsmouselook and record patches made by ai
+    [HarmonyPatch(typeof(RoomMultiplayerMenu), nameof(RoomMultiplayerMenu.Start))] // This gets our gamemode that we are currently in
+    public class RMMGetGM
+    {
+        static void Postfix(RoomMultiplayerMenu __instance) => Mod.GameMode = __instance.ODNOFFHMMLD;
+    }
+
+    [HarmonyPatch(typeof(WaitForDestroy), nameof(WaitForDestroy.Awake))] // This patch prevents people from crashing you by deleting all projectiles if it finds more than 1000 of em
+    public class CrashPatch
+    {
+        static void Postfix(WaitForDestroy __instance)
+        {
+            WaitForDestroy[] d = UnityEngine.Object.FindObjectsOfType<WaitForDestroy>();
+
+            if (d.Length > 1000)
+            {
+                foreach (WaitForDestroy obj in d)
+                    if (obj != __instance)
+                        UnityEngine.Object.Destroy(obj);
+                
+                UnityEngine.Object.Destroy(__instance.gameObject);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.PJIBNIMGMAC))] // So uhm doesnt delete TheatreObject on removing which can become an issue for long sessions so this fixes this (this is experimental and it may not work)
+    public class DestroyTheatreObjProperly
+    {
+        static void Postfix(TheatreObject __instance) => UnityEngine.Object.Destroy(__instance.gameObject);
+    }
+
+    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.KGAEGIMBDJF))] // This is so the shot goes to the WeaponScript too
+    public class TMShootPatch
+    {
+        static void Postfix(TheatreObject __instance) => TheatreWeaponManager.instance?.Shoot(__instance);
+    }
+
+    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.Update))] // With this patch we enable the custard model, if not visible and if we have chosen raw theatre, then we snap our theatreobject straight to their position and rotation without interpolation
+    public class TO_Patch
+    {
+        static void Postfix(TheatreObject __instance)
+        {
+            if (Mod.RawTheatreMovement)
+            {
+                Vector3 pos = new((float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.x, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.y, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.z);
+                __instance.transform.position = pos;
+
+                Vector3 rot = new(0, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.r.y, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.r.z);
+                __instance.transform.eulerAngles = rot;
+            }
+
+            Transform t = __instance.transform.Find("Custard(Clone)");
+            t?.gameObject.SetActive(true);
+        }
+    }
+
+    [HarmonyPatch(typeof(WeaponScript), nameof(WeaponScript.Update))] // This will make the weaponscript from detecting inputs while in theatre
+    public class WsPatch
+    {
+        static bool Prefix(WeaponScript __instance)
+        {
+            return Mod.GameMode != "THR";
+        }
+    }
+
+    #region Patches made by ai
     [HarmonyPatch(typeof(FPSMouseLook), nameof(FPSMouseLook.Update))]
     public class FPSMouseLookPatch
     {
@@ -107,6 +174,9 @@ namespace QOL_Improvements
         [HarmonyPrefix]
         public static bool Prefix(FPSMouseLook __instance)
         {
+            if (!Mod.MouseLookPatch.Value)
+                return true;
+
             IntPtr p = __instance.Pointer;
 
             // Flycam: let the original run (it has WASD/QE movement)
@@ -221,70 +291,7 @@ namespace QOL_Improvements
             finally { busy = false; }
         }
     }
-
-    [HarmonyPatch(typeof(RoomMultiplayerMenu), nameof(RoomMultiplayerMenu.Start))]
-    public class RMMGetGM
-    {
-        static void Postfix(RoomMultiplayerMenu __instance) => Mod.GameMode = __instance.ODNOFFHMMLD;
-    }
-
-    [HarmonyPatch(typeof(WaitForDestroy), nameof(WaitForDestroy.Awake))]
-    public class CrashPatch
-    {
-        static void Postfix(WaitForDestroy __instance)
-        {
-            WaitForDestroy[] d = UnityEngine.Object.FindObjectsOfType<WaitForDestroy>();
-
-            if (d.Length > 1000)
-            {
-                foreach (WaitForDestroy obj in d)
-                    if (obj != __instance)
-                        UnityEngine.Object.Destroy(obj);
-                
-                UnityEngine.Object.Destroy(__instance.gameObject);
-            }
-        }
-    }
-
-    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.PJIBNIMGMAC))] // So uhm doesnt delete TheatreObject on removing which can become an issue for long sessions so this fixes this (this is experimental and it may not work)
-    public class DestroyTheatreObjProperly
-    {
-        static void Postfix(TheatreObject __instance) => UnityEngine.Object.Destroy(__instance.gameObject);
-    }
-
-    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.KGAEGIMBDJF))]
-    public class TMShootPatch
-    {
-        static void Postfix(TheatreObject __instance) => TheatreWeaponManager.instance?.Shoot(__instance);
-    }
-
-    [HarmonyPatch(typeof(TheatreObject), nameof(TheatreObject.Update))]
-    public class TO_Patch
-    {
-        static void Postfix(TheatreObject __instance)
-        {
-            if (Mod.RawTheatreMovement)
-            {
-                Vector3 pos = new((float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.x, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.y, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.p.z);
-                __instance.transform.position = pos;
-
-                Vector3 rot = new(0, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.r.y, (float)__instance.BPOOIBJAKDF?.JJEKAJBIDDI?.r.z);
-                __instance.transform.eulerAngles = rot;
-            }
-
-            Transform t = __instance.transform.Find("Custard(Clone)");
-            t?.gameObject.SetActive(true);
-        }
-    }
-
-    [HarmonyPatch(typeof(WeaponScript), nameof(WeaponScript.Update))]
-    public class WsPatch
-    {
-        static bool Prefix(WeaponScript __instance)
-        {
-            return Mod.GameMode != "THR";
-        }
-    }
+    #endregion
     #endregion
 
     #region Custom Classes/Components
