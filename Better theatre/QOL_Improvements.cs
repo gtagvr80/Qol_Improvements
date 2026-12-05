@@ -39,7 +39,7 @@ namespace QOL_Improvements
 
             Settings.SetFilePath("UserData/QOL_Improvements.cfg", true);
 
-            MouseLookPatch = Settings.CreateEntry("", true);
+            MouseLookPatch = Settings.CreateEntry("MouseLook fix (fixes fps dependant sensitivity)", true);
             FilterRooms = Settings.CreateEntry("Filter Bot/Spam Rooms", true);
             HqTheatre = Settings.CreateEntry("High quality theatre recordings (file size may be large)", false);
 
